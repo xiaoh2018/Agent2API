@@ -2,7 +2,7 @@
 FROM aimodcc/agent2api:latest
 
 RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends rclone python3-minimal ca-certificates \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends rclone python3 ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=litestream/litestream:0.5 /usr/local/bin/litestream /usr/local/bin/litestream

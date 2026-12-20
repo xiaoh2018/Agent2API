@@ -38,10 +38,11 @@ def q(s):
     return json.dumps(s, ensure_ascii=False)
 
 
-def config_yaml(port, mgmt_port, source_lines, geoip, mgmt_enabled=True):
+def config_yaml(port, mgmt_port, source_lines, geoip, mgmt_enabled=True, skip_cert_verify=False):
     lines = [
         "mode: pool",
         "log_level: info",
+        f"skip_cert_verify: {'true' if skip_cert_verify else 'false'}",
         "listener:",
         "  address: 127.0.0.1",
         f"  port: {port}",
@@ -133,7 +134,9 @@ def main():
         with open(os.path.join(us_dir, "config.yaml"), "w") as f:
             # Management UI off for US pool: its 9092 listener collided
             # with the main instance and caused a restart loop.
-            f.write(config_yaml(2324, 9092, ["nodes_file: nodes.txt"], geoip=False, mgmt_enabled=False))
+            # US nodes failed TLS verification (UnknownIssuer) in panel test;
+            # many airport US nodes use self-signed certs, skip verify here only.
+            f.write(config_yaml(2324, 9092, ["nodes_file: nodes.txt"], geoip=False, mgmt_enabled=False, skip_cert_verify=True))
         print("[easy-proxies] US pool config written (127.0.0.1:2324)")
     else:
         # Remove stale US config so entrypoint does not start an empty pool.

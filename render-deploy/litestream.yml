@@ -1,0 +1,20 @@
+# Litestream: stream /data/agent2api.db changes to Backblaze B2 (S3-compatible).
+# Credentials come from Render environment variables, never from this file.
+access-key-id: ${B2_KEY_ID}
+secret-access-key: ${B2_APPLICATION_KEY}
+snapshot:
+  interval: 24h
+  retention: 72h
+dbs:
+  - path: /data/agent2api.db
+    replica:
+      type: s3
+      bucket: ${B2_BUCKET}
+      path: ${B2_PREFIX}/litestream
+      endpoint: ${B2_ENDPOINT}
+      region: ${B2_REGION}
+      force-path-style: true
+      sign-payload: true
+      # B2 multipart minimum part is 5MB; 10MB keeps clear of the edge.
+      part-size: 10MB
+      sync-interval: 1s

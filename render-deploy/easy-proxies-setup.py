@@ -38,7 +38,7 @@ def q(s):
     return json.dumps(s, ensure_ascii=False)
 
 
-def config_yaml(port, mgmt_port, source_lines, geoip):
+def config_yaml(port, mgmt_port, source_lines, geoip, mgmt_enabled=True):
     lines = [
         "mode: pool",
         "log_level: info",
@@ -60,7 +60,7 @@ def config_yaml(port, mgmt_port, source_lines, geoip):
         "  session_ttl: 24h",
         "  enabled: false",
         "management:",
-        "  enabled: true",
+        f"  enabled: {'true' if mgmt_enabled else 'false'}",
         f"  listen: 127.0.0.1:{mgmt_port}",
         "  probe_target: http://cp.cloudflare.com/generate_204",
         f"  password: {q(PASSWORD)}",
@@ -131,7 +131,9 @@ def main():
         with open(os.path.join(us_dir, "nodes.txt"), "w") as f:
             f.write("\n".join(us_uris) + "\n")
         with open(os.path.join(us_dir, "config.yaml"), "w") as f:
-            f.write(config_yaml(2324, 9092, ["nodes_file: nodes.txt"], geoip=False))
+            # Management UI off for US pool: its 9092 listener collided
+            # with the main instance and caused a restart loop.
+            f.write(config_yaml(2324, 9092, ["nodes_file: nodes.txt"], geoip=False, mgmt_enabled=False))
         print("[easy-proxies] US pool config written (127.0.0.1:2324)")
     else:
         # Remove stale US config so entrypoint does not start an empty pool.

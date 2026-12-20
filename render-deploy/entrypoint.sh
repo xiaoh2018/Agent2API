@@ -85,6 +85,29 @@ if [ -f "$DATA_DIR/agent2api.db" ] && [ "$RESTORED_ACCOUNT_KEY" -ne 1 ]; then
   exit 1
 fi
 
+# Plugin files and other /data state (not DB/keys, handled above) are
+# backed up to B2 so installed plugins survive container restarts.
+# Excludes: logs, easy_proxies configs (regenerated), DB/WAL, key files,
+# caches, and anything over 64MB. Copy (not sync) so an empty local dir
+# can never delete the backup; uninstalls do not propagate.
+DATA_EXCLUDES="--exclude logs/** --exclude easy-proxies/** --exclude *.db --exclude *.db-* --exclude *.key --exclude *.log --exclude *cache*/** --max-size 64M"
+echo "[entry] restoring plugin/data files from B2 (missing = first run)"
+# shellcheck disable=SC2086
+if rclone_s3 copy "$REMOTE/data-backup" "$DATA_DIR" $DATA_EXCLUDES >/dev/null 2>&1; then
+  echo "[entry] plugin/data files restored from B2"
+else
+  echo "[entry] no plugin/data backup in B2 yet (or restore failed, continuing)"
+fi
+
+sync_data_once() {
+  # shellcheck disable=SC2086
+  if rclone_s3 copy "$DATA_DIR" "$REMOTE/data-backup" $DATA_EXCLUDES --transfers 4 >/dev/null 2>&1; then
+    echo "[entry] plugin/data files synced to B2"
+  else
+    echo "[entry] WARNING: plugin/data sync to B2 failed, will retry" >&2
+  fi
+}
+
 sync_keys_once() {
   for key in $KEY_FILES; do
     if [ -f "$DATA_DIR/$key" ]; then
@@ -104,8 +127,12 @@ sync_keys_once() {
 }
 
 (
+  n=0
   while true; do
     sync_keys_once
+    n=$((n+1))
+    # Plugin/data backup every ~5 minutes (30 x 10s).
+    if [ $((n % 30)) -eq 0 ]; then sync_data_once; fi
     sleep 10
   done
 ) &
@@ -162,6 +189,7 @@ shutdown() {
   # No new writes now; give Litestream a few sync intervals to flush the WAL.
   sleep 3
   sync_keys_once
+  sync_data_once
   kill "$LITESTREAM_PID" "$KEYSYNC_PID" 2>/dev/null || true
   exit 0
 }

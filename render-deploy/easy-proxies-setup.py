@@ -12,7 +12,14 @@ import sys
 import urllib.parse
 import urllib.request
 
-SUB_URL = os.environ.get("EASY_PROXIES_SUBSCRIPTION_URL", "").strip()
+def _sub_urls():
+    raw = os.environ.get("EASY_PROXIES_SUBSCRIPTION_URLS", "") or os.environ.get(
+        "EASY_PROXIES_SUBSCRIPTION_URL", ""
+    )
+    return [u.strip() for u in re.split(r"[\s,;]+", raw) if u.strip()]
+
+
+SUB_URLS = _sub_urls()
 USERNAME = os.environ.get("EASY_PROXIES_USERNAME", "agent").strip() or "agent"
 PASSWORD = os.environ.get("EASY_PROXIES_PASSWORD", "")
 BASE = os.path.join(os.environ.get("AGENT2API_PROXY_HOME", "/data"), "easy-proxies")
@@ -94,8 +101,8 @@ def node_name(uri):
 
 
 def main():
-    if not SUB_URL:
-        print("[easy-proxies] EASY_PROXIES_SUBSCRIPTION_URL not set, skipping sidecar")
+    if not SUB_URLS:
+        print("[easy-proxies] no subscription URL set, skipping sidecar")
         return 0
     if not PASSWORD:
         print("[easy-proxies] EASY_PROXIES_PASSWORD not set, skipping sidecar", file=sys.stderr)
@@ -106,15 +113,18 @@ def main():
     os.makedirs(main_dir, exist_ok=True)
     os.makedirs(us_dir, exist_ok=True)
 
+    sub_lines = ["subscriptions:"] + [f"  - {q(u)}" for u in SUB_URLS]
     with open(os.path.join(main_dir, "config.yaml"), "w") as f:
-        f.write(config_yaml(2323, 9091, ["subscriptions:", f"  - {q(SUB_URL)}"], geoip=True))
-    print("[easy-proxies] main pool config written (127.0.0.1:2323)")
+        f.write(config_yaml(2323, 9091, sub_lines, geoip=True))
+    print(f"[easy-proxies] main pool config written (127.0.0.1:2323, {len(SUB_URLS)} subscriptions)")
 
-    try:
-        uris = fetch_subscription(SUB_URL)
-    except Exception as e:
-        print(f"[easy-proxies] subscription fetch for US filter failed: {e}", file=sys.stderr)
-        uris = []
+    uris = []
+    for url in SUB_URLS:
+        try:
+            uris += fetch_subscription(url)
+        except Exception as e:
+            print(f"[easy-proxies] subscription fetch for US filter failed: {e}", file=sys.stderr)
+    uris = list(dict.fromkeys(uris))
     us_uris = [u for u in uris if US_PATTERNS.search(node_name(u))]
     print(f"[easy-proxies] subscription nodes={len(uris)} us_nodes={len(us_uris)}")
     if us_uris:

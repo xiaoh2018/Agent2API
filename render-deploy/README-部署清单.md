@@ -39,3 +39,4 @@ Backblaze B2 私有桶（前 10GB 免费，免卡）
 - 每账号固定出口：用户名改成 `agent.<会话名>`，如 `http://agent.account01:<密码>@127.0.0.1:2324`。
 - Render 环境变量填 `EASY_PROXIES_SUBSCRIPTION_URL` 和 `EASY_PROXIES_PASSWORD`（只填 Render，不进仓库不发聊天）；不填则 sidecar 自动跳过，Agent2API 照常运行。
 - 后台 WebUI 在容器内 9091/9092，不对外暴露。节点健康检查与订阅刷新（6 小时）流量很小，不明显吃 Render 5GB 出站额度。
+- 多个订阅：用 `EASY_PROXIES_SUBSCRIPTION_URLS`，多个链接用逗号或换行分隔；主池合并全部订阅，美国池从全部订阅里筛美国节点并去重。单个订阅也可继续用 `EASY_PROXIES_SUBSCRIPTION_URL`。

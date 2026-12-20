@@ -41,7 +41,7 @@ def q(s):
 def config_yaml(port, mgmt_port, source_lines, geoip, mgmt_enabled=True, skip_cert_verify=False):
     lines = [
         "mode: pool",
-        "log_level: info",
+        "log_level: warn",
         f"skip_cert_verify: {'true' if skip_cert_verify else 'false'}",
         "listener:",
         "  address: 127.0.0.1",
@@ -73,7 +73,7 @@ def config_yaml(port, mgmt_port, source_lines, geoip, mgmt_enabled=True, skip_ce
         "geoip:",
         f"  enabled: {'true' if geoip else 'false'}",
         '  database_path: "./GeoLite2-Country.mmdb"',
-        "  auto_update_enabled: true",
+        "  auto_update_enabled: false",
         "  auto_update_interval: 24h",
         "subscription_refresh:",
         "  enabled: true",
@@ -83,10 +83,26 @@ def config_yaml(port, mgmt_port, source_lines, geoip, mgmt_enabled=True, skip_ce
     return "\n".join(lines) + "\n"
 
 
+USER_AGENTS = [
+    "ClashMeta/1.18.0",
+    "v2rayN/6.60",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
+]
+
+
 def fetch_subscription(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "easy_proxies-setup"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        raw = resp.read().decode("utf-8", "ignore")
+    raw = None
+    last_err = None
+    for ua in USER_AGENTS:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept": "*/*"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                raw = resp.read().decode("utf-8", "ignore")
+            break
+        except Exception as e:  # some providers 403 unknown clients; try next UA
+            last_err = e
+    if raw is None:
+        raise last_err
     if "://" not in raw:
         try:
             padded = raw.strip() + "=" * (-len(raw.strip()) % 4)
@@ -114,20 +130,40 @@ def main():
     os.makedirs(main_dir, exist_ok=True)
     os.makedirs(us_dir, exist_ok=True)
 
-    sub_lines = ["subscriptions:"] + [f"  - {q(u)}" for u in SUB_URLS]
-    with open(os.path.join(main_dir, "config.yaml"), "w") as f:
-        f.write(config_yaml(2323, 9091, sub_lines, geoip=True))
-    print(f"[easy-proxies] main pool config written (127.0.0.1:2323, {len(SUB_URLS)} subscriptions)")
-
-    uris = []
+    # Fetch all subscriptions here so node counts can be capped: thousands
+    # of nodes make health-check sweeps eat memory and traffic on a 512MB
+    # free instance. Caps are env-tunable; nodes refresh on container start.
+    main_cap = int(os.environ.get("EASY_PROXIES_MAIN_CAP", "300"))
+    us_cap = int(os.environ.get("EASY_PROXIES_US_CAP", "200"))
+    per_sub = []
     for url in SUB_URLS:
         try:
-            uris += fetch_subscription(url)
+            per_sub.append(fetch_subscription(url))
         except Exception as e:
-            print(f"[easy-proxies] subscription fetch for US filter failed: {e}", file=sys.stderr)
-    uris = list(dict.fromkeys(uris))
+            print(f"[easy-proxies] subscription fetch failed (skipping): {e}", file=sys.stderr)
+            per_sub.append([])
+    # Round-robin interleave so the cap keeps nodes from every subscription.
+    uris = []
+    seen = set()
+    for i in range(max((len(s) for s in per_sub), default=0)):
+        for s in per_sub:
+            if i < len(s) and s[i] not in seen:
+                seen.add(s[i])
+                uris.append(s[i])
     us_uris = [u for u in uris if US_PATTERNS.search(node_name(u))]
-    print(f"[easy-proxies] subscription nodes={len(uris)} us_nodes={len(us_uris)}")
+    print(f"[easy-proxies] subscription nodes={len(uris)} us_nodes={len(us_uris)} caps main={main_cap} us={us_cap}")
+
+    if uris:
+        with open(os.path.join(main_dir, "nodes.txt"), "w") as f:
+            f.write("\n".join(uris[:main_cap]) + "\n")
+        main_source = ["nodes_file: nodes.txt"]
+    else:
+        # All fetches failed: let easy_proxies fetch subscriptions itself.
+        main_source = ["subscriptions:"] + [f"  - {q(u)}" for u in SUB_URLS]
+    with open(os.path.join(main_dir, "config.yaml"), "w") as f:
+        f.write(config_yaml(2323, 9091, main_source, geoip=True))
+    print(f"[easy-proxies] main pool config written (127.0.0.1:2323, {len(SUB_URLS)} subscriptions)")
+    us_uris = us_uris[:us_cap]
     if us_uris:
         with open(os.path.join(us_dir, "nodes.txt"), "w") as f:
             f.write("\n".join(us_uris) + "\n")

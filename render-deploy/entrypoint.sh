@@ -131,8 +131,8 @@ sync_keys_once() {
   while true; do
     sync_keys_once
     n=$((n+1))
-    # Plugin/data backup every ~5 minutes (30 x 10s).
-    if [ $((n % 30)) -eq 0 ]; then sync_data_once; fi
+    # Plugin/data backup every ~2 minutes (12 x 10s).
+    if [ $((n % 12)) -eq 0 ]; then sync_data_once; fi
     sleep 10
   done
 ) &
@@ -150,7 +150,7 @@ if python3 /usr/local/bin/easy-proxies-setup.py; then
         cd "$DATA_DIR/easy-proxies/$pool" || exit 1
         while true; do
           echo "[entry] starting easy_proxies $pool pool"
-          /usr/local/bin/easy_proxies --config "$cfg" || true
+          GOMEMLIMIT=128MiB GOGC=50 /usr/local/bin/easy_proxies --config "$cfg" || true
           echo "[entry] easy_proxies $pool exited, restarting in 5s" >&2
           sleep 5
         done

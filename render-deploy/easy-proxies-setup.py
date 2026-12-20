@@ -84,25 +84,17 @@ def config_yaml(port, mgmt_port, source_lines, geoip, mgmt_enabled=True, skip_ce
 
 
 USER_AGENTS = [
-    "ClashMeta/1.18.0",
+    # Providers return different formats per UA: Clash UAs get Clash YAML
+    # (few bare URIs), generic UAs get base64 URI lists. Try all and keep
+    # whichever yields the most node URIs.
+    "easy_proxies-setup",
     "v2rayN/6.60",
+    "ClashMeta/1.18.0",
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
 ]
 
 
-def fetch_subscription(url):
-    raw = None
-    last_err = None
-    for ua in USER_AGENTS:
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept": "*/*"})
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                raw = resp.read().decode("utf-8", "ignore")
-            break
-        except Exception as e:  # some providers 403 unknown clients; try next UA
-            last_err = e
-    if raw is None:
-        raise last_err
+def _parse_uris(raw):
     if "://" not in raw:
         try:
             padded = raw.strip() + "=" * (-len(raw.strip()) % 4)
@@ -110,6 +102,26 @@ def fetch_subscription(url):
         except Exception:
             pass
     return URI_RE.findall(raw)
+
+
+def fetch_subscription(url):
+    best = []
+    last_err = None
+    for ua in USER_AGENTS:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept": "*/*"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                raw = resp.read().decode("utf-8", "ignore")
+            uris = _parse_uris(raw)
+            if len(uris) > len(best):
+                best = uris
+            if len(best) >= 20:
+                break
+        except Exception as e:  # some providers 403 unknown clients; try next UA
+            last_err = e
+    if not best and last_err is not None:
+        raise last_err
+    return best
 
 
 def node_name(uri):
@@ -153,7 +165,7 @@ def main():
     us_uris = [u for u in uris if US_PATTERNS.search(node_name(u))]
     print(f"[easy-proxies] subscription nodes={len(uris)} us_nodes={len(us_uris)} caps main={main_cap} us={us_cap}")
 
-    if uris:
+    if len(uris) >= 20:
         with open(os.path.join(main_dir, "nodes.txt"), "w") as f:
             f.write("\n".join(uris[:main_cap]) + "\n")
         main_source = ["nodes_file: nodes.txt"]

@@ -25,3 +25,9 @@ services:
         sync: false
       - key: AGENT2API_CAPTCHA_ENABLED
         value: "1"
+      - key: EASY_PROXIES_SUBSCRIPTION_URL
+        sync: false        # node subscription URL, typed only into Render
+      - key: EASY_PROXIES_USERNAME
+        value: agent
+      - key: EASY_PROXIES_PASSWORD
+        sync: false        # local proxy pool password, typed only into Render

@@ -7,17 +7,16 @@ services:
     plan: free
     healthCheckPath: /health
     envVars:
-      - key: B2_BUCKET
+      - key: S3_BUCKET
         sync: false        # private bucket name
-      - key: B2_ENDPOINT
-        sync: false        # https://s3.<region>.backblazeb2.com from bucket page
-      - key: B2_REGION
+      - key: S3_ENDPOINT
+      - key: S3_REGION
         sync: false        # e.g. us-east-005
-      - key: B2_KEY_ID
+      - key: S3_KEY_ID
         sync: false        # application key ID, restricted to this bucket
-      - key: B2_APPLICATION_KEY
+      - key: S3_SECRET_KEY
         sync: false        # application key, typed only into Render
-      - key: B2_PREFIX
+      - key: S3_PREFIX
         value: agent2api-render
       - key: AGENT2API_ADMIN_USER
         sync: false

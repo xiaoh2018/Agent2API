@@ -1,4 +1,3 @@
-# Agent2API on Render free tier, persisted to Backblaze B2 via Litestream.
 FROM aimodcc/agent2api:latest
 
 RUN apt-get update \

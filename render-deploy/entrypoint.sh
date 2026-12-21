@@ -1,7 +1,6 @@
 #!/bin/sh
 # Render free tier filesystem is ephemeral. Restore from S3 storage first, then run:
 #   - agent2api.db -> Litestream (1s WAL streaming to S3 storage)
-#   - *.key files  -> rclone to the same B2 bucket/prefix, on change
 #
 # v2 fail-closed rules (the v1 script continued past restore errors):
 #   - A restore error other than "no backup yet" aborts startup. Starting
@@ -14,7 +13,7 @@
 set -u
 
 : "${S3_BUCKET:?set S3_BUCKET}"
-: "${S3_ENDPOINT:?set S3_ENDPOINT, e.g. https://s3.us-east-005.backblazeb2.com}"
+: "${S3_ENDPOINT:?set S3_ENDPOINT}"
 : "${S3_REGION:?set S3_REGION, e.g. us-east-005}"
 : "${S3_KEY_ID:?set S3_KEY_ID in Render env}"
 : "${S3_SECRET_KEY:?set S3_SECRET_KEY in Render env, never in chat}"
@@ -138,7 +137,6 @@ sync_keys_once() {
   while true; do
     sync_keys_once
     n=$((n+1))
-    # Plugin/data backup every ~30 minutes (180 x 10s): B2 free daily
     # transaction cap (2500 Class B/C) was exceeded by 2-min listing.
     if [ $((n % 180)) -eq 0 ]; then sync_data_once; fi
     sleep 10

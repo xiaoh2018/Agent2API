@@ -17,4 +17,4 @@ dbs:
       sign-payload: true
       # B2 multipart minimum part is 5MB; 10MB keeps clear of the edge.
       part-size: 10MB
-      sync-interval: 1s
+      sync-interval: 10s

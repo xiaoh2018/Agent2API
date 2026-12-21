@@ -66,6 +66,13 @@ for key in $KEY_FILES; do
   elif is_not_found "$err"; then
     echo "[entry] $key not in B2 yet"
   else
+    case "$err" in
+      *"Transaction cap exceeded"*)
+        echo "[entry] B2 daily transaction cap exceeded; waiting 1h before retry (cap resets daily)" >&2
+        sleep 3600
+        exec "$0" "$@"
+        ;;
+    esac
     echo "[entry] FATAL: restoring $key failed (not a not-found): $err" >&2
     echo "[entry] refusing to start; fix B2 settings and redeploy" >&2
     exit 1
@@ -131,8 +138,9 @@ sync_keys_once() {
   while true; do
     sync_keys_once
     n=$((n+1))
-    # Plugin/data backup every ~2 minutes (12 x 10s).
-    if [ $((n % 12)) -eq 0 ]; then sync_data_once; fi
+    # Plugin/data backup every ~30 minutes (180 x 10s): B2 free daily
+    # transaction cap (2500 Class B/C) was exceeded by 2-min listing.
+    if [ $((n % 180)) -eq 0 ]; then sync_data_once; fi
     sleep 10
   done
 ) &

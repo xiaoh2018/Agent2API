@@ -1,6 +1,6 @@
 #!/bin/sh
-# Render free tier filesystem is ephemeral. Restore from B2 first, then run:
-#   - agent2api.db -> Litestream (1s WAL streaming to B2)
+# Render free tier filesystem is ephemeral. Restore from S3 storage first, then run:
+#   - agent2api.db -> Litestream (1s WAL streaming to S3 storage)
 #   - *.key files  -> rclone to the same B2 bucket/prefix, on change
 #
 # v2 fail-closed rules (the v1 script continued past restore errors):
@@ -8,18 +8,18 @@
 #     with an empty DB against an existing replica forks the data.
 #   - If the DB was restored but account.key was not, abort. Otherwise the
 #     app would mint a fresh account.key and the key-sync loop would
-#     overwrite the real one in B2, making encrypted accounts undecryptable.
+#     overwrite the real one in S3 storage, making encrypted accounts undecryptable.
 #   - If Litestream dies while the app keeps running, exit the container
 #     so Render restarts it, instead of silently running unpersisted.
 set -u
 
-: "${B2_BUCKET:?set B2_BUCKET}"
-: "${B2_ENDPOINT:?set B2_ENDPOINT, e.g. https://s3.us-east-005.backblazeb2.com}"
-: "${B2_REGION:?set B2_REGION, e.g. us-east-005}"
-: "${B2_KEY_ID:?set B2_KEY_ID in Render env}"
-: "${B2_APPLICATION_KEY:?set B2_APPLICATION_KEY in Render env, never in chat}"
-B2_PREFIX="${B2_PREFIX:-agent2api-render}"
-export B2_PREFIX
+: "${S3_BUCKET:?set S3_BUCKET}"
+: "${S3_ENDPOINT:?set S3_ENDPOINT, e.g. https://s3.us-east-005.backblazeb2.com}"
+: "${S3_REGION:?set S3_REGION, e.g. us-east-005}"
+: "${S3_KEY_ID:?set S3_KEY_ID in Render env}"
+: "${S3_SECRET_KEY:?set S3_SECRET_KEY in Render env, never in chat}"
+S3_PREFIX="${S3_PREFIX:-agent2api-render}"
+export S3_PREFIX
 
 DATA_DIR="${AGENT2API_PROXY_HOME:-/data}"
 AGENT_BIN="${AGENT_BIN:-/usr/local/bin/agent2api-server}"
@@ -36,15 +36,15 @@ mkdir -p "$DATA_DIR"
 rclone_s3() {
   "$RCLONE_BIN" --config /dev/null \
     --s3-provider Other \
-    --s3-endpoint "$B2_ENDPOINT" \
-    --s3-region "$B2_REGION" \
-    --s3-access-key-id "$B2_KEY_ID" \
-    --s3-secret-access-key "$B2_APPLICATION_KEY" \
+    --s3-endpoint "$S3_ENDPOINT" \
+    --s3-region "$S3_REGION" \
+    --s3-access-key-id "$S3_KEY_ID" \
+    --s3-secret-access-key "$S3_SECRET_KEY" \
     --s3-force-path-style \
     --s3-no-check-bucket \
     "$@"
 }
-REMOTE=":s3:${B2_BUCKET}/${B2_PREFIX}"
+REMOTE=":s3:${S3_BUCKET}/${S3_PREFIX}"
 KEY_FILES="account.key cloud-sync.key coding-sessions.key panel-captcha.key desktop-client.key desktop-connections.key task-plugins.key update-token.key"
 
 is_not_found() {
@@ -54,7 +54,7 @@ is_not_found() {
   esac
 }
 
-echo "[entry] restoring key files from B2 (missing = first run)"
+echo "[entry] restoring key files from S3 storage (missing = first run)"
 RESTORED_ACCOUNT_KEY=0
 for key in $KEY_FILES; do
   err="$(rclone_s3 copyto "$REMOTE/$key" "$DATA_DIR/$key" 2>&1 >/dev/null)" && rc=0 || rc=$?
@@ -64,17 +64,17 @@ for key in $KEY_FILES; do
     # Seed the sync marker so the loop does not re-upload what we just got.
     sha256sum "$DATA_DIR/$key" 2>/dev/null | cut -d' ' -f1 > "/tmp/.synced-$key" || true
   elif is_not_found "$err"; then
-    echo "[entry] $key not in B2 yet"
+    echo "[entry] $key not in S3 storage yet"
   else
     case "$err" in
       *"Transaction cap exceeded"*)
-        echo "[entry] B2 daily transaction cap exceeded; waiting 1h before retry (cap resets daily)" >&2
+        echo "[entry] S3 daily transaction cap exceeded; waiting 1h before retry (cap resets daily)" >&2
         sleep 3600
         exec "$0" "$@"
         ;;
     esac
     echo "[entry] FATAL: restoring $key failed (not a not-found): $err" >&2
-    echo "[entry] refusing to start; fix B2 settings and redeploy" >&2
+    echo "[entry] refusing to start; fix S3 settings and redeploy" >&2
     exit 1
   fi
 done
@@ -87,31 +87,31 @@ if ! "$LITESTREAM_BIN" restore -if-db-not-exists -if-replica-exists \
 fi
 
 if [ -f "$DATA_DIR/agent2api.db" ] && [ "$RESTORED_ACCOUNT_KEY" -ne 1 ]; then
-  echo "[entry] FATAL: database restored but account.key missing in B2." >&2
+  echo "[entry] FATAL: database restored but account.key missing in S3 storage." >&2
   echo "[entry] Starting now would mint a new key and overwrite the real one." >&2
   exit 1
 fi
 
 # Plugin files and other /data state (not DB/keys, handled above) are
-# backed up to B2 so installed plugins survive container restarts.
+# backed up to S3 storage so installed plugins survive container restarts.
 # Excludes: logs, easy_proxies configs (regenerated), DB/WAL, key files,
 # caches, and anything over 64MB. Copy (not sync) so an empty local dir
 # can never delete the backup; uninstalls do not propagate.
 DATA_EXCLUDES="--exclude logs/** --exclude easy-proxies/** --exclude *.db --exclude *.db-* --exclude *.key --exclude *.log --exclude *cache*/** --max-size 64M"
-echo "[entry] restoring plugin/data files from B2 (missing = first run)"
+echo "[entry] restoring plugin/data files from S3 storage (missing = first run)"
 # shellcheck disable=SC2086
 if rclone_s3 copy "$REMOTE/data-backup" "$DATA_DIR" $DATA_EXCLUDES >/dev/null 2>&1; then
-  echo "[entry] plugin/data files restored from B2"
+  echo "[entry] plugin/data files restored from S3 storage"
 else
-  echo "[entry] no plugin/data backup in B2 yet (or restore failed, continuing)"
+  echo "[entry] no plugin/data backup in S3 storage yet (or restore failed, continuing)"
 fi
 
 sync_data_once() {
   # shellcheck disable=SC2086
   if rclone_s3 copy "$DATA_DIR" "$REMOTE/data-backup" $DATA_EXCLUDES --transfers 4 >/dev/null 2>&1; then
-    echo "[entry] plugin/data files synced to B2"
+    echo "[entry] plugin/data files synced to S3 storage"
   else
-    echo "[entry] WARNING: plugin/data sync to B2 failed, will retry" >&2
+    echo "[entry] WARNING: plugin/data sync to S3 storage failed, will retry" >&2
   fi
 }
 
@@ -124,9 +124,9 @@ sync_keys_once() {
       if [ -n "$cur" ] && [ "$cur" != "$last" ]; then
         if rclone_s3 copyto "$DATA_DIR/$key" "$REMOTE/$key" >/dev/null 2>&1; then
           printf '%s' "$cur" > "$marker"
-          echo "[entry] $key synced to B2"
+          echo "[entry] $key synced to S3 storage"
         else
-          echo "[entry] WARNING: $key sync to B2 failed, will retry" >&2
+          echo "[entry] WARNING: $key sync to S3 storage failed, will retry" >&2
         fi
       fi
     fi
@@ -176,7 +176,7 @@ AGENT_PID=$!
   i=0
   while [ ! -f "$DATA_DIR/agent2api.db" ] && [ $i -lt 300 ]; do sleep 1; i=$((i+1)); done
   if [ -f "$DATA_DIR/agent2api.db" ]; then
-    echo "[entry] starting Litestream replication to B2"
+    echo "[entry] starting Litestream replication to S3 storage"
     exec "$LITESTREAM_BIN" replicate -config "$LITESTREAM_CONFIG"
   else
     echo "[entry] ERROR: agent2api.db never appeared, replication NOT running" >&2

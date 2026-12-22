@@ -38,7 +38,7 @@ def q(s):
     return json.dumps(s, ensure_ascii=False)
 
 
-def config_yaml(port, mgmt_port, source_lines, geoip, mgmt_enabled=True, skip_cert_verify=False, sticky=False):
+def config_yaml(port, mgmt_port, source_lines, geoip, mgmt_enabled=True, skip_cert_verify=False, sticky=False, pool_mode="latency"):
     lines = [
         "mode: pool",
         "log_level: warn",
@@ -47,7 +47,7 @@ def config_yaml(port, mgmt_port, source_lines, geoip, mgmt_enabled=True, skip_ce
         "  address: 127.0.0.1",
         f"  port: {port}",
         "pool:",
-        "  mode: latency",
+        f"  mode: {pool_mode}",
         "  failure_threshold: 3",
         "  blacklist_duration: 6h",
         "  transient_cooldown: 60s",
@@ -185,7 +185,16 @@ def main():
             # with the main instance and caused a restart loop.
             # US nodes failed TLS verification (UnknownIssuer) in panel test;
             # many airport US nodes use self-signed certs, skip verify here only.
-            f.write(config_yaml(2324, 9092, ["nodes_file: nodes.txt"], geoip=False, mgmt_enabled=False, skip_cert_verify=True, sticky=True))
+            # Sequential (round-robin) scheduling, not latency: per-account
+            # sessions (username agent.<acctN>) pin to the node picked when
+            # the session is created, and latency mode picks the same fastest
+            # node for every new session, so acct1/acct2 tested identical
+            # (136.0.42.109 twice, 2026-12-22). Round-robin gives each new
+            # session the next healthy node, so accounts land on different
+            # nodes until the healthy set wraps. Legacy source-IP sticky
+            # port (2325) stays off: all panel entries share 127.0.0.1 as
+            # source, so it cannot distinguish accounts.
+            f.write(config_yaml(2324, 9092, ["nodes_file: nodes.txt"], geoip=False, mgmt_enabled=False, skip_cert_verify=True, sticky=False, pool_mode="sequential"))
         print("[easy-proxies] US pool config written (127.0.0.1:2324)")
     else:
         # Remove stale US config so entrypoint does not start an empty pool.

@@ -57,7 +57,7 @@ def config_yaml(port, mgmt_port, source_lines, geoip, mgmt_enabled=True, skip_ce
         "sticky:",
         "  session_enabled: true",
         "  session_ttl: 24h",
-        "  enabled: false",
+        "  enabled: true",
         "management:",
         f"  enabled: {'true' if mgmt_enabled else 'false'}",
         f"  listen: 127.0.0.1:{mgmt_port}",

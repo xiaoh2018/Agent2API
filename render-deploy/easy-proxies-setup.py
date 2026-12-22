@@ -38,7 +38,7 @@ def q(s):
     return json.dumps(s, ensure_ascii=False)
 
 
-def config_yaml(port, mgmt_port, source_lines, geoip, mgmt_enabled=True, skip_cert_verify=False):
+def config_yaml(port, mgmt_port, source_lines, geoip, mgmt_enabled=True, skip_cert_verify=False, sticky=False):
     lines = [
         "mode: pool",
         "log_level: warn",
@@ -57,7 +57,7 @@ def config_yaml(port, mgmt_port, source_lines, geoip, mgmt_enabled=True, skip_ce
         "sticky:",
         "  session_enabled: true",
         "  session_ttl: 24h",
-        "  enabled: true",
+        f"  enabled: {'true' if sticky else 'false'}",
         "management:",
         f"  enabled: {'true' if mgmt_enabled else 'false'}",
         f"  listen: 127.0.0.1:{mgmt_port}",
@@ -185,7 +185,7 @@ def main():
             # with the main instance and caused a restart loop.
             # US nodes failed TLS verification (UnknownIssuer) in panel test;
             # many airport US nodes use self-signed certs, skip verify here only.
-            f.write(config_yaml(2324, 9092, ["nodes_file: nodes.txt"], geoip=False, mgmt_enabled=False, skip_cert_verify=True))
+            f.write(config_yaml(2324, 9092, ["nodes_file: nodes.txt"], geoip=False, mgmt_enabled=False, skip_cert_verify=True, sticky=True))
         print("[easy-proxies] US pool config written (127.0.0.1:2324)")
     else:
         # Remove stale US config so entrypoint does not start an empty pool.

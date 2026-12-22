@@ -46,8 +46,6 @@ def config_yaml(port, mgmt_port, source_lines, geoip, mgmt_enabled=True, skip_ce
         "listener:",
         "  address: 127.0.0.1",
         f"  port: {port}",
-        f"  username: {q(USERNAME)}",
-        f"  password: {q(PASSWORD)}",
         "pool:",
         "  mode: latency",
         "  failure_threshold: 3",
@@ -79,6 +77,10 @@ def config_yaml(port, mgmt_port, source_lines, geoip, mgmt_enabled=True, skip_ce
         "  enabled: true",
         "  interval: 6h",
     ]
+    if PASSWORD:
+        # Insert auth after listener port; empty password = no-auth pool.
+        idx=lines.index(f"  port: {port}")+1
+        lines[idx:idx]=[f"  username: {q(USERNAME)}", f"  password: {q(PASSWORD)}"]
     lines += source_lines
     return "\n".join(lines) + "\n"
 
@@ -134,8 +136,7 @@ def main():
         print("[easy-proxies] no subscription URL set, skipping sidecar")
         return 0
     if not PASSWORD:
-        print("[easy-proxies] EASY_PROXIES_PASSWORD not set, skipping sidecar", file=sys.stderr)
-        return 0
+        print("[easy-proxies] EASY_PROXIES_PASSWORD not set, pools run without auth (127.0.0.1 only)")
 
     main_dir = os.path.join(BASE, "main")
     us_dir = os.path.join(BASE, "us")

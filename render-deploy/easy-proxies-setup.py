@@ -173,9 +173,16 @@ def main():
     else:
         # All fetches failed: let easy_proxies fetch subscriptions itself.
         main_source = ["subscriptions:"] + [f"  - {q(u)}" for u in SUB_URLS]
-    with open(os.path.join(main_dir, "config.yaml"), "w") as f:
-        f.write(config_yaml(2323, 9091, main_source, geoip=False))
-    print(f"[easy-proxies] main pool config written (127.0.0.1:2323, {len(SUB_URLS)} subscriptions)")
+    main_enabled = os.environ.get("EASY_PROXIES_MAIN_ENABLED", "true").strip().lower() not in ("false", "0", "no", "off")
+    if main_enabled:
+        with open(os.path.join(main_dir, "config.yaml"), "w") as f:
+            f.write(config_yaml(2323, 9091, main_source, geoip=False))
+        print(f"[easy-proxies] main pool config written (127.0.0.1:2323, {len(SUB_URLS)} subscriptions)")
+    else:
+        stale = os.path.join(main_dir, "config.yaml")
+        if os.path.exists(stale):
+            os.remove(stale)
+        print("[easy-proxies] main pool disabled by EASY_PROXIES_MAIN_ENABLED")
     us_uris = us_uris[:us_cap]
     if us_uris:
         with open(os.path.join(us_dir, "nodes.txt"), "w") as f:

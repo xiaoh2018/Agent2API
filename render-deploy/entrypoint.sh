@@ -144,29 +144,6 @@ sync_keys_once() {
 ) &
 KEYSYNC_PID=$!
 
-# easy_proxies sidecar (optional): main pool 127.0.0.1:2323, US pool
-# 127.0.0.1:2324. Configs are generated from env; without a subscription
-# URL the setup script skips and Agent2API runs exactly as before.
-# Each instance restarts itself if it dies; it never takes the app down.
-if python3 /usr/local/bin/easy-proxies-setup.py; then
-  for pool in main us; do
-    cfg="$DATA_DIR/easy-proxies/$pool/config.yaml"
-    if [ -f "$cfg" ]; then
-      (
-        cd "$DATA_DIR/easy-proxies/$pool" || exit 1
-        while true; do
-          echo "[entry] starting easy_proxies $pool pool"
-          GOMEMLIMIT=128MiB GOGC=50 /usr/local/bin/easy_proxies --config "$cfg" || true
-          echo "[entry] easy_proxies $pool exited, restarting in 5s" >&2
-          sleep 5
-        done
-      ) &
-    fi
-  done
-else
-  echo "[entry] WARNING: easy_proxies setup failed, continuing without proxy pools" >&2
-fi
-
 "$AGENT_BIN" &
 AGENT_PID=$!
 

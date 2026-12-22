@@ -174,7 +174,7 @@ def main():
         # All fetches failed: let easy_proxies fetch subscriptions itself.
         main_source = ["subscriptions:"] + [f"  - {q(u)}" for u in SUB_URLS]
     with open(os.path.join(main_dir, "config.yaml"), "w") as f:
-        f.write(config_yaml(2323, 9091, main_source, geoip=True))
+        f.write(config_yaml(2323, 9091, main_source, geoip=False))
     print(f"[easy-proxies] main pool config written (127.0.0.1:2323, {len(SUB_URLS)} subscriptions)")
     us_uris = us_uris[:us_cap]
     if us_uris:
